@@ -1,0 +1,72 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nginx-gitsync
+  labels:
+    app: nginx-gitsync
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: nginx-gitsync
+  template:
+    metadata:
+      labels:
+        app: nginx-gitsync
+    spec:
+      securityContext:
+        runAsUser: 1000
+        fsGroup: 1000
+      containers:
+        - name: nginx
+          image: nginx:1.27-alpine
+          ports:
+            - containerPort: 8080
+              name: httpport
+          args: ["nginx", "-g", "daemon off;"]
+          volumeMounts:
+            - name: webroot
+              mountPath: /usr/share/nginx/html
+            - name: nginx-cache
+              mountPath: /var/cache/nginx
+            - name: nginx-run
+              mountPath: /run
+            - name: nginx-conf
+              mountPath: /etc/nginx/nginx.conf
+              subPath: nginx.conf
+          securityContext:
+            runAsUser: 1000
+            runAsGroup: 1000
+            runAsNonRoot: true
+
+        - name: git-sync
+          image: registry.k8s.io/git-sync/git-sync:v4.2.3
+          volumeMounts:
+            - name: webroot
+              mountPath: /git
+          env:
+            - name: GITSYNC_REPO
+              value: "https://gitea.dev.th3redc0rner.com/RedCorner/hostedsites"   # <-- update to your repo
+            - name: GITSYNC_REF
+              value: "main"
+            - name: GITSYNC_ROOT
+              value: "/git"
+            - name: GITSYNC_LINK
+              value: "website"
+            - name: GITSYNC_PERIOD
+              value: "30s"
+
+      volumes:
+        - name: webroot
+          emptyDir: {}
+        - name: nginx-cache
+          emptyDir: {}
+        - name: nginx-run
+          emptyDir: {}
+        - name: nginx-conf
+          configMap:
+            name: nginx-conf
+            items:
+              - key: nginx.conf
+                path: nginx.conf
+

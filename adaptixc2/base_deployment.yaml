@@ -1,0 +1,92 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: adaptix-deployment
+  labels:
+    app: apaptixc2
+    tier: ops
+spec:
+  replicas: 1 # Desired number of pod replicas
+  selector:
+    matchLabels:
+      app: adaptixc2
+      tier: ops
+  template:
+    metadata:
+      labels:
+        app: adaptixc2
+        tier: ops
+    spec:
+      initContainers:
+      - name: mkcert #uses mkcerts to create certficates for the adaptix listeners
+        image: alpine/mkcert:latest
+        volumeMounts:
+        - mountPath: /mnt
+          name: server-certs
+        #command: ["/bin/sh","-c"]
+        args:
+          - -cert-file
+          - /mnt/cert.pem
+          - -key-file
+          - /mnt/cert.key
+          - adaptix
+          - adaptix.internal
+      - name: fixpermissions #fixes the file permissions to match our security context
+        image: alpine:latest
+        volumeMounts:
+        - mountPath: /mnt
+          name: server-certs
+        command: ["/bin/sh"]
+        args: ["-c", "chown 999:999 /mnt/cert.*"]
+            
+      containers:
+      - name: adaptixc2 #main adaptixc2 container
+        securityContext:
+          runAsUser: 999
+          runAsGroup: 999
+        image: gitea.dev.th3redc0rner.com/redcorner/adaptixc2:2025-09-15 # Container image to use
+        args:
+          - -profile
+          - /home/adaptix/profile.cfg
+        volumeMounts:
+        - name: adaptix-data
+          mountPath: /home/adaptix/data ##??
+        - name: profile-secret
+          mountPath: /home/adaptix/profile.cfg
+          subPath: profile.cfg
+        - name: server-certs
+          mountPath: /home/adaptix/cert/
+        
+        ports:
+        - name: httpport
+          containerPort: 8080 # Port the container listens on
+        - name: httpsport
+          containerPort: 8443
+        - name: operatorport 
+          containerPort: 4321
+        - name: proxyport
+          containerPort: 4444
+        livenessProbe:
+          tcpSocket:
+            port: 4321
+        readinessProbe:
+          tcpSocket:
+            port: 4321
+        resources:
+          limits:
+            memory: "128Mi"
+            cpu: "500m"
+      volumes:
+      - name: adaptix-data
+        persistentVolumeClaim:
+          claimName: adaptix-pvc
+      - name: server-certs
+        emptyDir: {} #mkcert will create the certs here
+      - name: profile-secret
+        secret:
+          secretName: adaptix-profile
+          items:
+          - key: profile-data
+            path: profile.cfg
+
+      
